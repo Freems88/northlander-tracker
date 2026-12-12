@@ -11,7 +11,7 @@ The operator's server doesn't send CORS headers, so a web page on another site c
 For truly live data (every 20 seconds):
 
 - **Locally:** `python3 serve.py`, then open http://localhost:8765
-- **Relay (in use):** `RELAY` in `index.html` points at a Cloudflare Worker running `worker/relay.js` as a Cloudflare Worker, then open the page with `?relay=https://<your-worker>.workers.dev/` or set `RELAY` in `index.html`.
+- **Relay (in use):** `RELAY` in `index.html` points at a Cloudflare Worker running `worker/relay.js`. If it fails, the page falls back to the GitHub copy. To try another relay, add `?relay=https://…/` to the page URL.
 
 ## Why the official tracker shows a bus
 
