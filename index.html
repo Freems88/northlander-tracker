@@ -211,9 +211,25 @@ function popup(t){const nx=t.rows[t.ni],dir=/south/i.test(M.routes[t.rid])?'Sout
 let h=`<b>${esc(dir)} to ${esc(dest)}</b><br>${t.atStop?'Stopped at '+esc(nice(M.stops[t.atStop.stop][0])):esc(kmh)}`;
 if(nx){const dl=(t.u&&t.u.stu||[]).find(x=>x.stop_sequence==nx.seq),delay=dl&&dl.arrival?dl.arrival.delay:null;const dt=delay==null?'':Math.abs(delay)<60?' · on time':delay<0?` · ${Math.round(-delay/60)} min early`:` · ${Math.round(delay/60)} min late`;
 h+=`<br>Next: ${esc(nice(M.stops[nx.stop][0]))}${nx.pred?', '+esc(clock(nx.pred))+' ('+esc(mins(nx.pred-t.now))+')':''}${esc(dt)}`}else h+='<br>End of trip';return h}
+/* smooth motion: between feed updates, move each train along the track at its last reported speed */
+function pointAt(km){let lo=0,hi=CUM.length-1;km=Math.max(0,Math.min(CUM[hi],km));while(hi-lo>1){const mid=(lo+hi)>>1;if(CUM[mid]<=km)lo=mid;else hi=mid}
+const seg=CUM[hi]-CUM[lo],f=seg?(km-CUM[lo])/seg:0,a=M.line[lo],b=M.line[hi];return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}
+const MV={};
+function motion(t){const lat=t.v.position.lat,lon=t.v.position.lon,km=along(lat,lon),b=t.v.position.bearing;let dir=0;
+if(b!=null){const p=xy(pointAt(km-0.3)),q=xy(pointAt(km+0.3)),tx=q[0]-p[0],ty=q[1]-p[1],bx=Math.sin(b*Math.PI/180),by=Math.cos(b*Math.PI/180);dir=Math.sign(tx*bx+ty*by)}
+else if(t.trip&&t.trip.st.length){const s0=M.stops[t.trip.st[0][2]],s1=M.stops[t.trip.st[t.trip.st.length-1][2]];if(s0&&s1)dir=Math.sign(along(s1[1],s1[2])-along(s0[1],s0[2]))}
+const nx=t.rows[t.ni],st=nx&&M.stops[nx.stop];const cap=st?Math.abs(along(st[1],st[2])-km):1e9;
+return{lat,lon,km,dir,v:t.stopped||!(t.speed>0.5)?0:t.speed,t0:t.v.timestamp||Date.now()/1000,cap}}
+function target(m){const now=Date.now()/1000,age=now-m.t0;if(!m.v||!m.dir||age<0||age>120)return[m.lat,m.lon];
+const d=Math.min(m.v*Math.min(age,60)/1000,Math.max(0,m.cap-0.05)),a=pointAt(m.km),b=pointAt(m.km+m.dir*d);return[m.lat+b[0]-a[0],m.lon+b[1]-a[1]]}
+let lastStep=0;
+function step(ts){requestAnimationFrame(step);if(!LM||$('bigwrap').hidden||ts-lastStep<80)return;const k=Math.min(1,(ts-lastStep)/1000*2.5);lastStep=ts;
+for(const id in MV){const m=MV[id],mk=LMk[id];if(!mk)continue;const g=target(m);if(!m.disp||Math.hypot(g[0]-m.disp[0],g[1]-m.disp[1])>0.03)m.disp=g;else m.disp=[m.disp[0]+(g[0]-m.disp[0])*k,m.disp[1]+(g[1]-m.disp[1])*k];mk.setLatLng(m.disp)}}
 function updateMap(T){const seen=new Set();for(const t of T){seen.add(t.id);const ll=[t.v.position.lat,t.v.position.lon];let m=LMk[t.id];
 if(!m){m=LMk[t.id]=L.marker(ll,{icon:L.divIcon({html:TRAIN,className:'tico',iconSize:[30,30],iconAnchor:[15,15],popupAnchor:[0,-14]}),title:'Northlander train',zIndexOffset:1000}).addTo(LM).bindPopup('')}
-m.setLatLng(ll).setPopupContent(popup(t))}for(const k in LMk)if(!seen.has(k)){LM.removeLayer(LMk[k]);delete LMk[k]}}
+const prev=MV[t.id];MV[t.id]=Object.assign(motion(t),{disp:prev?prev.disp:ll});m.setPopupContent(popup(t))}
+for(const k in LMk)if(!seen.has(k)){LM.removeLayer(LMk[k]);delete LMk[k];delete MV[k]}}
+requestAnimationFrame(step);
 async function initMap(){await loadLeaflet();if(!LM){LM=L.map('bigmap',{zoomSnap:0.5});
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(LM);
 const line=L.polyline(M.line,{color:'#e6b012',weight:4,opacity:.85}).addTo(LM);
