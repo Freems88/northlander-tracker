@@ -62,7 +62,7 @@ a{color:var(--gold)}
 <h2>Why the official tracker draws a bus</h2>
 <p>The operator's own schedule feed files the Northlander under <code>route_type 3</code>, the GTFS code for a bus. Rail is <code>2</code>. Routes 90 and 91 (Northlander) and 95 and 96 (Cochrane to Moosonee, the Polar Bear Express) are all tagged as buses. A tracker that picks its icon from the route type will show a bus. This page decides by route name instead, so it draws a train.</p>
 <p>The feed: <code>ontarionorthland.tmix.se/gtfs-realtime/vehicleupdates.pb</code>, plus <code>tripupdates.pb</code> and <code>gtfs/gtfs.zip</code>. It needs no key, and no licence is published.</p>
-<p>How this page gets the data: the operator's server doesn't let web pages on other sites read the feed, so a scheduled GitHub Action copies it about every 5 to 10 minutes and publishes the copy next to this page. The page checks for a new copy every minute. For truly live positions, run <code>python3 serve.py</code> locally and open <code>localhost:8765</code>, or point the page at a relay with <code>?relay=https://your-relay/</code>.</p>
+<p>How this page gets the data: the operator's server doesn't let web pages on other sites read the feed, so a scheduled GitHub Action copies it about every 5 to 10 minutes and publishes the copy next to this page. The page checks for a new copy every minute. For truly live positions, run <code>python3 serve.py</code> locally and open <code>localhost:8765</code>, The page now reads through a small Cloudflare relay and updates every 20 seconds. If the relay is down it falls back to the GitHub copy.</p>
 <p>This is an unofficial fan project, not affiliated with or endorsed by Ontario Northland. Data courtesy of Ontario Northland's public GTFS feeds. Times and positions may be wrong; check <a href="https://www.ontarionorthland.ca">ontarionorthland.ca</a> before you travel.</p>
 </section>
 <script>
@@ -71,10 +71,10 @@ const D={"routes":{"90":"Northlander Southbound","91":"Northlander Northbound"},
 const TZ='America/Toronto';
 /* Where the feed comes from. Default: the copies that the GitHub Action publishes next to this page.
    Set RELAY to a CORS relay (see worker/relay.js), or add ?relay=https://… to the URL, for 20-second live data. */
-const RELAY='';
+const RELAY='https://dawn-scene-0bec.alexfreeman8.workers.dev/';
 const LOCAL=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const Q=new URLSearchParams(location.search).get('relay')||RELAY,BASE=Q?Q.replace(/\/?$/,'/'):'';
-const LIVE=LOCAL||!!BASE;
+let LIVE=LOCAL||!!BASE,src=BASE;
 const EVERY=LIVE?20000:60000;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -103,7 +103,8 @@ function decodePoly(s){let i=0,la=0,ln=0;const o=[];while(i<s.length){for(let k=
 
 let M=null; /* model: routes, trips, stops, line */
 function modelFromEmbedded(){return{routes:D.routes,trips:D.trips,stops:D.stops,line:decodePoly(D.poly)}}
-async function modelFromGtfs(){const r=await fetch(BASE+'gtfs.zip');if(!r.ok)throw Error('gtfs '+r.status);const f=await unzip(await r.arrayBuffer());
+async function modelFromGtfs(){return modelFromGtfsAt(BASE)}
+async function modelFromGtfsAt(base){const r=await fetch(base+'gtfs.zip');if(!r.ok)throw Error('gtfs '+r.status);const f=await unzip(await r.arrayBuffer());
 const routes={};for(const x of csv(f['routes.txt']))if(/northlander/i.test(x.route_long_name+' '+x.route_short_name))routes[x.route_id]=x.route_long_name;
 const trips={},shapeIds={};for(const t of csv(f['trips.txt']))if(routes[t.route_id]){trips[t.trip_id]={route:t.route_id,head:t.trip_headsign,st:[]};shapeIds[t.shape_id]=(shapeIds[t.shape_id]||0)+1}
 for(const s of csv(f['stop_times.txt']))if(trips[s.trip_id])trips[s.trip_id].st.push([s.arrival_time,s.departure_time,s.stop_id,+s.stop_sequence]);
@@ -166,16 +167,16 @@ function render(vp,tu,now){const T=trains(vp,tu,now);drawMap(T);
 $('cards').innerHTML=T.length?T.map(card).join(''):'<div class="empty"><h2>No Northlander is reporting right now</h2><p>The trains only appear in the feed while a trip is under way. This page checks again every 20 seconds.</p></div>';
 window.__last=[vp,tu,now]}
 
-async function tick(){try{const [a,b]=await Promise.all(['vehicleupdates','tripupdates'].map(n=>fetch(BASE+'feed/'+n+'.pb',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(n+' '+r.status);return r.arrayBuffer()})));
+async function tick(){try{const [a,b]=await Promise.all(['vehicleupdates','tripupdates'].map(n=>fetch(src+'feed/'+n+'.pb',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(n+' '+r.status);return r.arrayBuffer()})));
 const vp=pb(a),tu=pb(b),now=Date.now()/1000,ft=vp.header&&vp.header.timestamp||now,age=now-ft;render(vp,tu,now);
 if(LIVE){$('mode').textContent='Live · updated '+clock(ft);$('mode').className='mode live'}
 else{$('mode').textContent='Feed copy from '+clock(ft)+' ('+(age<90?'just now':mins(-age))+') · refreshed about every 5–10 min';$('mode').className=age<1200?'mode live':'mode'}
 return true}
-catch(err){$('mode').textContent='Feed error: '+err.message+' (retrying)';$('mode').className='mode';return false}}
+catch(err){if(src&&!LOCAL){src='';LIVE=false;const ok=await tick();src=BASE;LIVE=true;if(ok)return true}$('mode').textContent='Feed error: '+err.message+' (retrying)';$('mode').className='mode';return false}}
 
 function embedded(){const snap={header:{timestamp:D.snap.t},entity:D.snap.ve.map(v=>({vehicle:v}))},tu={entity:D.snap.tu.map(u=>({trip_update:u}))};render(snap,tu,D.snap.t);
 $('mode').textContent='Feed unavailable. Showing a saved example from '+new Date(D.snap.t*1000).toLocaleString('en-US',{timeZone:TZ,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.'}
-async function start(){try{M=await modelFromGtfs()}catch(e){M=modelFromEmbedded()}prep();if(!(await tick()))embedded();setInterval(tick,EVERY)}
+async function start(){try{M=await modelFromGtfs()}catch(e){try{M=BASE?await modelFromGtfsAt(''):modelFromEmbedded()}catch(e2){M=modelFromEmbedded()}}prep();if(!(await tick()))embedded();setInterval(tick,EVERY)}
 const ro=new ResizeObserver(()=>{if(window.__last&&M)drawMap(trains(...window.__last))});ro.observe($('mapbox'));
 start();
 }
