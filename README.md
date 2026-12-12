@@ -20,7 +20,3 @@ For truly live data (every 20 seconds):
 
 - **Locally:** `python3 serve.py`, then open http://localhost:8765
 - **Relay (in use):** `RELAY` in `index.html` points at a Cloudflare Worker running `worker/relay.js`. If it fails, the page falls back to the GitHub copy. To try another relay, add `?relay=https://…/` to the page URL.
-
-## Why the official tracker shows a bus
-
-The operator's `routes.txt` files routes 90/91 (Northlander) under `route_type 3`, the GTFS code for a bus. Routes 95/96 (Polar Bear Express) are tagged the same way. A tracker that picks its icon from `route_type` shows a bus; this page decides by route name, so it draws a train.
