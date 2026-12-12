@@ -76,10 +76,7 @@ a{color:var(--gold)}
 <div class="cards" id="cards"></div>
 </main>
 <section class="notes">
-<h2>Why the official tracker draws a bus</h2>
-<p>The operator's own schedule feed files the Northlander under <code>route_type 3</code>, the GTFS code for a bus. Rail is <code>2</code>. Routes 90 and 91 (Northlander) and 95 and 96 (Cochrane to Moosonee, the Polar Bear Express) are all tagged as buses. A tracker that picks its icon from the route type will show a bus. This page decides by route name instead, so it draws a train.</p>
-<p>The feed: <code>ontarionorthland.tmix.se/gtfs-realtime/vehicleupdates.pb</code>, plus <code>tripupdates.pb</code> and <code>gtfs/gtfs.zip</code>. It needs no key, and no licence is published.</p>
-<p>How this page gets the data: the operator's server doesn't let web pages on other sites read the feed, so a scheduled GitHub Action copies it about every 5 to 10 minutes and publishes the copy next to this page. The page checks for a new copy every minute. For truly live positions, run <code>python3 serve.py</code> locally and open <code>localhost:8765</code>, The page now reads through a small Cloudflare relay and updates every 20 seconds. If the relay is down it falls back to the GitHub copy.</p>
+<p>Why does the official tracker show a bus? Ontario Northland's schedule data files the Northlander as a bus route, so maps that pick icons from that data draw a bus. This page draws a train.</p>
 <p>This is an unofficial fan project, not affiliated with or endorsed by Ontario Northland. Data courtesy of Ontario Northland's public GTFS feeds. Times and positions may be wrong; check <a href="https://www.ontarionorthland.ca">ontarionorthland.ca</a> before you travel.</p>
 </section>
 <script>
