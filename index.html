@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Northlander live tracker</title>
+<meta name="claude:search" content="An unofficial prototype tracker for the Northlander passenger train between Toronto and Cochrane. A tall strip map of the line shows each train as a train icon, with cards giving its speed, next station and predicted arrival. It reads the operator's public GTFS-realtime feed, like a station departure board crossed with a route map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#00214d;--deep:#001535;--ink:#f4f6fb;--mute:#a9b6cf;--gold:#e6b012;--line:#3d5a8a;--ok:#7fd8a6;--late:#ff8f70}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
+header{padding:20px 20px 8px;max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0;font-weight:700}
+.sub{color:var(--mute);margin:6px 0 0;font-size:15px}
+.mode{display:inline-block;margin-top:10px;padding:4px 10px;border-radius:99px;font-size:14px;font-weight:600;background:var(--deep);color:var(--gold)}
+.mode.live{color:var(--ok)}
+main{max-width:1240px;margin:0 auto;padding:8px 20px 32px;display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}#mapbox{order:2}}
+#mapbox{background:var(--deep);border-radius:14px;padding:12px 8px}
+#map{display:block;width:100%;height:auto}
+#map text{font:500 12.5px Barlow,sans-serif;fill:var(--mute)}
+#map text.on{fill:var(--ink)}
+#map text.tr{font:700 13px "Barlow Condensed",sans-serif;fill:var(--gold)}
+.cards{display:grid;gap:18px}
+.card{background:var(--deep);border-radius:14px;padding:18px 20px;border-top:4px solid var(--gold)}
+.card h2{margin:0;font-size:28px;line-height:1.1;font-weight:700;display:flex;gap:10px;align-items:center}
+.card h2 svg{flex:none}
+.meta{color:var(--mute);font-size:14px;margin:4px 0 14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.kpi .l{font-size:13px;color:var(--mute)}
+.kpi .big{font-size:44px;line-height:1;font-weight:700}
+.kpi .big small{font-size:20px;font-weight:500;margin-left:3px;color:var(--mute)}
+.kpi .s{font-size:14px;color:var(--mute)}
+.early{color:var(--ok)}.late{color:var(--late)}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}
+td,th{padding:6px 4px;text-align:left;border-bottom:1px solid #12305e}
+th{font-weight:500;color:var(--mute);font-size:13px}
+td.num{text-align:right;font-size:17px}th.r{text-align:right}
+tr.next td{color:var(--gold);font-weight:600}
+.empty{background:var(--deep);border-radius:14px;padding:22px}
+.notes{max-width:1240px;margin:0 auto;padding:0 20px 40px;color:var(--mute);font-size:15px}
+.notes h2{color:var(--ink);font-size:26px;margin:0 0 6px}
+.notes code{color:var(--ink);background:var(--deep);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.notes p{max-width:70ch}
+a{color:var(--gold)}
+</style>
+</head>
+<body>
+<header>
+<h1>Where's the Northlander?</h1>
+<p class="sub">Unofficial prototype. Positions, speeds and predictions come from Ontario Northland's public GTFS-realtime feed.</p>
+<span class="mode" id="mode">Loading…</span>
+</header>
+<main>
+<div id="mapbox"><svg id="map" role="img" aria-label="Strip map of the Northlander line from Cochrane to Toronto with train positions"></svg></div>
+<div class="cards" id="cards"></div>
+</main>
+<section class="notes">
+<h2>Why the official tracker draws a bus</h2>
+<p>The operator's own schedule feed files the Northlander under <code>route_type 3</code>, the GTFS code for a bus. Rail is <code>2</code>. Routes 90 and 91 (Northlander) and 95 and 96 (Cochrane to Moosonee, the Polar Bear Express) are all tagged as buses. A tracker that picks its icon from the route type will show a bus. This page decides by route name instead, so it draws a train.</p>
+<p>The feed: <code>ontarionorthland.tmix.se/gtfs-realtime/vehicleupdates.pb</code>, plus <code>tripupdates.pb</code> and <code>gtfs/gtfs.zip</code>. It needs no key, and no licence is published.</p>
+<p>How this page gets the data: the operator's server doesn't let web pages on other sites read the feed, so a scheduled GitHub Action copies it about every 5 to 10 minutes and publishes the copy next to this page. The page checks for a new copy every minute. For truly live positions, run <code>python3 serve.py</code> locally and open <code>localhost:8765</code>, or point the page at a relay with <code>?relay=https://your-relay/</code>.</p>
+<p>This is an unofficial fan project, not affiliated with or endorsed by Ontario Northland. Data courtesy of Ontario Northland's public GTFS feeds. Times and positions may be wrong; check <a href="https://www.ontarionorthland.ca">ontarionorthland.ca</a> before you travel.</p>
+</section>
+<script>
+{
+const D={"routes":{"90":"Northlander Southbound","91":"Northlander Northbound"},"trips":{"90:300402:31541":{"route":"90","head":"TORONTO - UNION STATION TRAIN","st":[["20:50:00","20:50:00","192",1],["22:20:00","22:30:00","242",2],["23:45:00","23:45:00","487",3],["24:35:00","24:35:00","486",4],["25:30:00","25:30:00","485",5],["26:05:00","26:05:00","484",6],["27:15:00","27:15:00","488",7],["28:50:00","29:00:00","205",8],["30:10:00","30:10:00","482",9],["31:08:00","31:08:00","481",10],["31:44:00","31:44:00","480",11],["32:02:00","32:02:00","479",12],["32:35:00","32:35:00","478",13],["34:05:00","34:05:00","477",14],["34:20:00","34:20:00","476",15],["34:55:00","34:55:00","489",16]]},"91:301302:31582":{"route":"91","head":"COCHRANE","st":[["18:30:00","18:30:00","489",1],["19:05:00","19:05:00","476",2],["19:20:00","19:20:00","477",3],["20:50:00","20:50:00","478",4],["21:18:00","21:18:00","479",5],["21:38:00","21:38:00","480",6],["22:13:00","22:13:00","481",7],["23:13:00","23:13:00","482",8],["24:25:00","24:35:00","205",9],["25:45:00","25:45:00","488",10],["26:43:00","26:43:00","484",11],["27:29:00","27:29:00","485",12],["28:13:00","28:13:00","486",13],["29:04:00","29:04:00","487",14],["30:39:00","30:49:00","242",15],["32:22:00","32:22:00","192",16]]}},"stops":{"205":["NORTH BAY",46.3139475602657,-79.4388066139073],"192":["COCHRANE",49.0600323770196,-81.0233509261162],"242":["TIMMINS-PORCUPINE STATION",48.4949809592218,-81.1598003469408],"487":["MATHESON - TRAIN STATION",48.5339748300612,-80.4664892982692],"486":["SWASTIKA DEPOT",48.1084728799761,-80.1054467819632],"485":["ENGLEHART STATION",47.8266384266317,-79.8727110028268],"484":["TEMISKAMING SHORES STATION",47.5102558638901,-79.6873721200974],"488":["TEMAGAMI STATION",47.0638497825712,-79.7886250074954],"482":["SOUTH RIVER - TRAIN DEPOT",45.8414664678276,-79.3754210695625],"481":["HUNTSVILLE - TRAIN STATION",45.3242875356228,-79.2258848156781],"480":["BRACEBRIDGE - TRAIN DEPOT",45.043297642842,-79.3101325817407],"479":["GRAVENHURST - TRAIN STATION",44.9213731382043,-79.3708348274232],"478":["WASHAGO - TRAIN STATION",44.7487931884826,-79.3351962324233],"477":["GORMLEY - TRAIN STATION",43.9416179247201,-79.399028196931],"476":["LANGSTAFF TRAIN DEPOT",43.838438121602,-79.4233826547862],"489":["TORONTO - UNION STATION TRAIN",43.6448972113431,-79.380480889231]},"snap":{"t":1797075106,"ve":[{"trip":{"trip_id":"91:301302:31582","start_time":"18:30:00","start_date":"20261211","route_id":"91"},"position":{"lat":48.49591827392578,"lon":-81.15859985351562,"speed":0},"current_stop_sequence":15,"current_status":1,"timestamp":1797075098,"stop_id":"242","vehicle":{"id":"2955000002"}},{"trip":{"trip_id":"90:300402:31541","start_time":"20:50:00","start_date":"20261211","route_id":"90"},"position":{"lat":45.62157440185547,"lon":-79.39478302001953,"bearing":170,"speed":11.25},"current_stop_sequence":10,"current_status":2,"timestamp":1797075104,"stop_id":"481","vehicle":{"id":"2955000001"}}],"tu":[{"trip":{"trip_id":"91:301302:31582","route_id":"91"},"stu":[{"stop_sequence":15,"arrival":{"delay":-801,"time":1797074739},"departure":{"delay":0,"time":1797076140},"stop_id":"242"},{"stop_sequence":16,"arrival":{"delay":0,"time":1797081720},"stop_id":"192"}]},{"trip":{"trip_id":"90:300402:31541","route_id":"90"},"stu":[{"stop_sequence":10,"arrival":{"delay":-121,"time":1797077159},"departure":{"delay":0,"time":1797077280},"stop_id":"481"},{"stop_sequence":11,"arrival":{"delay":0,"time":1797079440},"stop_id":"480"},{"stop_sequence":12,"arrival":{"delay":0,"time":1797080520},"stop_id":"479"},{"stop_sequence":13,"arrival":{"delay":0,"time":1797082500},"stop_id":"478"},{"stop_sequence":14,"arrival":{"delay":0,"time":1797087900},"stop_id":"477"},{"stop_sequence":15,"arrival":{"delay":0,"time":1797088800},"stop_id":"476"},{"stop_sequence":16,"arrival":{"delay":0,"time":1797090900},"stop_id":"489"}]}]},"poly":"e`mjH|zomNhn@}rDtgHycGjgj@kx\\~cCxIn}BooBl`IdLlj@vb@peBxiDjl@xgHlt@fg@vjA|@xs@jj@vaAfwBj_@bmFde@rv@`Od~@trA~|D|^dlB~\\rWnaD~jGhp@fp@dpA`mHh{Fv|Hs}F}_IuiAebHer@yt@caDyjGcd@gc@uWu{A{sAc`E_SyhAsa@wl@aNe_A{LueDgi@}vA_qAgvAwjA}@kr@yd@cx@s_IqkBwfDutA_XsCuLte@emCvoAks@vyAmyG~aAav@rkAs~AlWotC`|BauBh_B_u@tlKajYth@a`D_Ie}Ax\\umBxyBamBr_@ysA``CaeE`^isAzpAat@plAcfCflGy|Aj`@eb@p_Ea|JtmB{aCffFsp@|d@jGloIzjCh`@uM`_ArAd]bx@|`@z\\zgEqy@pWgUpZ{_BzZyf@ff@ga@jkDqpAxY{Yd^_wBfj@qv@rwBcm@vaB`]fVuGrEoa@ws@qfIjMeqCtYm]{CmgAzZaeArv@yjAvPul@bb@u`@tsAitCnz@wb@zy@dXjY}DbeBaqF~R{eB`u@sl@hj@yCvs@qy@rtCq`Avn@gcAh^uMth@eyAtaA_Dhg@|a@rbA_k@n~@qHdl@dT~kA{@rrJv_Ax^gu@zgE_wNbhCqb@~\\m[hy@_RlZpJvn@r`AveIbGnvAeyApdA}sCzoB{{BlxDc[bsGfDtqNiuLn|EweBm@kuApxB}nAbeB}Dzp@`f@pt@tI|[~~@|j@fXjT`_An[fZtMph@|UvJhn@jtAdx@`NvWtz@xe@hFKvlAhUr|BeFj_AxSjqAhq@fiAxb@~yAldCj|AzkBkaAts@_y@~\\_{@tgBqqAdx@m~@|Ky`@`~@im@b~AgiBd{AvApx@cPlTaa@~iA_]viB|Elu@tfAfm@vGfpAhp@~nAhbCzQ~z@`kArw@xf@tuAhf@v[l]Obb@{Ztz@}jBlrB}QlMlCx`@nvA`~@leAxV|@n]_a@z_@mhA``BafAn_@cGhd@ewAh@udApNu]rhB[zkB`q@rwAcJzxCbLdf@qh@`jCcfGdE{e@vlBubGfSinAbrAwa@f_D`RzAgfC`pAew@zj@r@~Q|Mz[wRlt@gnBpiAuy@f`BmhBdiCceFfQ|Cvd@vq@d_@_BxkBadA`{CenChiJm_CxWou@lq@al@pyAuhEz_ApEfcC}~Ad`@rYpm@~BlVu@zUkl@lc@`HxrBhnBde@vJfp@aVzXwe@bkAir@n\\axAd^cRjx@uWtt@tEfi@bX|r@_DtpAy`AltA{_BpvAcTjHcbA~l@oh@nHqaB~o@c|A`k@wp@n|BqsAnaA~z@vY}_@~RQzZvrAz~@l`Bju@fc@xk@nmAda@lOzl@fmC?rNeY`^{@x{BnZrw@`Hl~@x`BbbCdsApcAhx@spAwF{m@b]}aBn~CgjEnZ}kAfk@a^|eAq|At|AwO`mAajAjcAqb@b_AbLxTq\\jiCcgBzvC`}@fnC|tC|]nr@`mB|gAj~@mj@nu@~@fa@}k@``BgnAns@wBvjAqeAt\\fi@rb@~@x{@v`BbtAzc@r_Gtr@pS_LvJay@~nAgRrSmw@fnAmHtgBraB`xB}DtyBbcA|oArIlp@xs@zb@bFzo@B`qBmxAth@cBhf@dV`e@bv@niBha@ppAlrBzrDti@js@buAlk@tX`UqKdz@}qAnyAit@lcBYfb@wz@`lBvt@fvAfaA~w@nEhT_NxUi|@|`@qIrj@oz@fToIvM_|@~wAy{B~tA{DdqAurA~{@eVfEwy@xN_]~nAhEj}BedBjp@gUdbAeeAlz@sX`MwZaFsiBpo@esAl_EcF`eEuoAf{@~O|~AgOtfA{aAdeCoo@dUtBhdAdmA~Z`Mv~A}~@|XjD`~@fsC~FflAmEpcAp[|bAjv@zi@lcAn_BtcCbcB`jGkv@p[`Kze@`y@bUdLrhDcoA~l@lIz|@zz@v_@hJztC}c@h}BhoBfk@rnAxVdSjoEuzClfA{jBtjAuWbf@fGniAgf@rhCpzAnkAqMfyB`bAhkAhaApiCbStt@zlA|]nlBhPvJrk@iKxlA~Tvb@wk@~o@kZda@u}@pl@ei@xWqCdWt[tTfB~n@ibAdLpBhShh@|_A|Ll|Cot@xjDzhA|{BixA`yBzd@n\\}o@rb@{Qv[ex@zyKw_Hto@q\\tw@yCbo@ge@jhAknDjiDuvD`fKueDbzCcrC`fBgWhp@lN`eApr@xkC}s@nq@mDlfC`R|fFxjAp|IdtDngDpS~`LviOpaE~\\plA~~@xlFhjCbcF_\\rr@hg@np@pCruAn{@|]z_Ajo@oj@hTnApl@jm@lvFlvBxi@jj@p|D|bB`bAzx@~dB_Hjl@wSlq@ne@z`CaOr[jq@v{Bj_C~dC`n@rb@qAdq@ie@vl@sM~hBrV|r@yFt}AkwA|^{|A~{B}eCfnCi|@`iAn@jqCqrBnVgjAdk@qWz_@akA|n@lKde@yPrZfEviApkC{Dlg@tJz`@py@ll@lZDnUf^xgAcv@ldBim@h]|cAtStpB"};
+const TZ='America/Toronto';
+/* Where the feed comes from. Default: the copies that the GitHub Action publishes next to this page.
+   Set RELAY to a CORS relay (see worker/relay.js), or add ?relay=https://… to the URL, for 20-second live data. */
+const RELAY='';
+const LOCAL=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const Q=new URLSearchParams(location.search).get('relay')||RELAY,BASE=Q?Q.replace(/\/?$/,'/'):'';
+const LIVE=LOCAL||!!BASE;
+const EVERY=LIVE?20000:60000;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nice=n=>{n=String(n).replace(/\s*-\s*UNION STATION TRAIN/,' Union').replace(/-PORCUPINE STATION/,'').replace(/\s*-?\s*(TRAIN STATION|TRAIN DEPOT|STATION|DEPOT)$/,'').trim();return n.toLowerCase().replace(/(^|[\s-])\w/g,m=>m.toUpperCase())};
+const clock=t=>new Date(t*1000).toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'});
+const mins=s=>{const m=Math.round(s/60);if(Math.abs(m)<1)return'now';const h=Math.floor(Math.abs(m)/60),r=Math.abs(m)%60;const t=h?h+' h '+(r?r+' min':''):r+' min';return m<0?t.trim()+' ago':'in '+t.trim()};
+const TRAIN='<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#e6b012"/><path d="M8 5.5h8a1.5 1.5 0 0 1 1.5 1.5v7.5A2 2 0 0 1 15.5 16.5h-7A2 2 0 0 1 6.5 14.5V7A1.5 1.5 0 0 1 8 5.5zm0 2v3.5h8V7.5zm1 5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM8.5 17.5h1.6l-1.3 1.8H7.2zm5.4 0h1.6l1.3 1.8h-1.6z" fill="#00214d"/></svg>';
+
+/* protobuf decoder for the GTFS-realtime fields used here */
+const S={FeedMessage:{1:['header','FeedHeader'],2:['entity','FeedEntity',1]},FeedHeader:{1:['version','s'],2:['incrementality','u'],3:['timestamp','u']},FeedEntity:{1:['id','s'],2:['is_deleted','u'],3:['trip_update','TripUpdate'],4:['vehicle','VehiclePosition']},TripUpdate:{1:['trip','Trip'],2:['stu','STU',1],3:['vehicle','VD'],4:['timestamp','u'],5:['delay','i']},STU:{1:['stop_sequence','u'],2:['arrival','STE'],3:['departure','STE'],4:['stop_id','s'],5:['rel','u']},STE:{1:['delay','i'],2:['time','i'],3:['uncertainty','i']},VehiclePosition:{1:['trip','Trip'],2:['position','Pos'],3:['current_stop_sequence','u'],4:['current_status','u'],5:['timestamp','u'],7:['stop_id','s'],8:['vehicle','VD']},Pos:{1:['lat','f'],2:['lon','f'],3:['bearing','f'],4:['odometer','d'],5:['speed','f']},Trip:{1:['trip_id','s'],2:['start_time','s'],3:['start_date','s'],4:['rel','u'],5:['route_id','s'],6:['direction_id','u']},VD:{1:['id','s'],2:['label','s'],3:['plate','s']}};
+function pb(buf){const b=new Uint8Array(buf),dv=new DataView(b.buffer,b.byteOffset,b.byteLength),td=new TextDecoder();let p=0;
+const v=()=>{let r=0n,sh=0n,x;do{x=b[p++];r|=BigInt(x&127)<<sh;sh+=7n}while(x&128);return r};
+const rd=(e,t)=>{const o={},sc=S[t];while(p<e){const k=Number(v()),d=sc[k>>3],w=k&7;let val;
+if(w==0){let q=v();if(d&&d[1]=='i')q=BigInt.asIntN(64,q);val=Number(q)}else if(w==1){val=dv.getFloat64(p,true);p+=8}else if(w==5){val=d&&d[1]=='f'?dv.getFloat32(p,true):dv.getUint32(p,true);p+=4}
+else if(w==2){const l=Number(v()),end=p+l;if(d&&d[1]=='s')val=td.decode(b.subarray(p,end));else if(d&&S[d[1]])val=rd(end,d[1]);p=end}else throw Error('wire type '+w);
+if(!d||val===undefined)continue;if(d[2])(o[d[0]]=o[d[0]]||[]).push(val);else o[d[0]]=val}return o};
+return rd(b.length,'FeedMessage')}
+
+/* zip + csv, for loading the static GTFS in live mode */
+async function unzip(ab){const b=new Uint8Array(ab),dv=new DataView(ab),td=new TextDecoder();let e=b.length-22;while(dv.getUint32(e,true)!==0x06054b50)e--;const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const f={};
+for(let i=0;i<n;i++){const m=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),fl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true),name=td.decode(b.subarray(p+46,p+46+fl));p+=46+fl+xl+cl;
+const ds=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),raw=b.subarray(ds,ds+cs);f[name]=m===0?td.decode(raw):await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()}return f}
+const csv=t=>{const L=(t||'').replace(/^﻿/,'').replace(/\r/g,'').split('\n').filter(Boolean),row=l=>{const o=[];let c='',q=false;for(const ch of l){if(ch=='"')q=!q;else if(ch==','&&!q){o.push(c);c=''}else c+=ch}o.push(c);return o},h=row(L[0]);return L.slice(1).map(l=>{const c=row(l);return Object.fromEntries(h.map((k,i)=>[k,c[i]]))})};
+
+function decodePoly(s){let i=0,la=0,ln=0;const o=[];while(i<s.length){for(let k=0;k<2;k++){let r=0,sh=0,x;do{x=s.charCodeAt(i++)-63;r|=(x&31)<<sh;sh+=5}while(x>=32);const d=r&1?~(r>>1):r>>1;if(k)ln+=d;else la+=d}o.push([la/1e5,ln/1e5])}return o}
+
+let M=null; /* model: routes, trips, stops, line */
+function modelFromEmbedded(){return{routes:D.routes,trips:D.trips,stops:D.stops,line:decodePoly(D.poly)}}
+async function modelFromGtfs(){const r=await fetch(BASE+'gtfs.zip');if(!r.ok)throw Error('gtfs '+r.status);const f=await unzip(await r.arrayBuffer());
+const routes={};for(const x of csv(f['routes.txt']))if(/northlander/i.test(x.route_long_name+' '+x.route_short_name))routes[x.route_id]=x.route_long_name;
+const trips={},shapeIds={};for(const t of csv(f['trips.txt']))if(routes[t.route_id]){trips[t.trip_id]={route:t.route_id,head:t.trip_headsign,st:[]};shapeIds[t.shape_id]=(shapeIds[t.shape_id]||0)+1}
+for(const s of csv(f['stop_times.txt']))if(trips[s.trip_id])trips[s.trip_id].st.push([s.arrival_time,s.departure_time,s.stop_id,+s.stop_sequence]);
+const need=new Set();for(const k in trips){trips[k].st.sort((a,b)=>a[3]-b[3]);trips[k].st.forEach(s=>need.add(s[2]))}
+const stops={};for(const s of csv(f['stops.txt']))if(need.has(s.stop_id))stops[s.stop_id]=[s.stop_name,+s.stop_lat,+s.stop_lon];
+const best=Object.keys(shapeIds).sort((a,b)=>shapeIds[b]-shapeIds[a])[0];const pts=csv(f['shapes.txt']).filter(p=>p.shape_id==best).sort((a,b)=>a.shape_pt_sequence-b.shape_pt_sequence).map(p=>[+p.shape_pt_lat,+p.shape_pt_lon]);
+return{routes,trips,stops,line:pts.length?pts:modelFromEmbedded().line}}
+
+/* geometry: km along the line */
+const K=Math.cos(46.5*Math.PI/180),xy=p=>[p[1]*K*111.2,p[0]*111.2];
+let CUM=[];
+function prep(){CUM=[0];for(let i=1;i<M.line.length;i++){const a=xy(M.line[i-1]),b=xy(M.line[i]);CUM.push(CUM[i-1]+Math.hypot(b[0]-a[0],b[1]-a[1]))}}
+function along(lat,lon){const P=xy([lat,lon]);let best=1e9,km=0;for(let i=1;i<M.line.length;i++){const a=xy(M.line[i-1]),b=xy(M.line[i]),dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;let t=L?((P[0]-a[0])*dx+(P[1]-a[1])*dy)/L:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(P[0]-a[0]-t*dx,P[1]-a[1]-t*dy);if(d<best){best=d;km=CUM[i-1]+t*Math.sqrt(L)}}return km}
+
+/* GTFS time on a service date, in Toronto time */
+function tzOff(ms){const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:TZ,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return Date.UTC(+p.year,p.month-1,+p.day,+p.hour,+p.minute,+p.second)-ms}
+function svcTime(date,hms){if(!date||!hms)return null;const noon=Date.UTC(+date.slice(0,4),date.slice(4,6)-1,+date.slice(6,8),12);const noonLocal=noon-tzOff(noon);const [h,m,s]=hms.split(':').map(Number);return (noonLocal-12*3600e3)/1000+h*3600+m*60+s}
+
+const prevPos={};
+function trains(vp,tu,now){const tus={};for(const e of tu.entity||[])if(e.trip_update&&e.trip_update.trip)tus[e.trip_update.trip.trip_id]=e.trip_update;
+const out=[];for(const e of vp.entity||[]){const v=e.vehicle;if(!v||!v.trip||!v.position)continue;const trip=M.trips[v.trip.trip_id];const rid=v.trip.route_id||(trip&&trip.route);if(!M.routes[rid])continue;if(!v.position.lat)continue;
+const id=(v.vehicle&&(v.vehicle.label||v.vehicle.id))||e.id;const u=tus[v.trip.trip_id];const date=v.trip.start_date;
+let speed=v.position.speed;const pp=prevPos[id];if((speed==null)&&pp&&v.timestamp>pp.t){speed=Math.abs(along(v.position.lat,v.position.lon)-pp.km)*1000/(v.timestamp-pp.t)}
+prevPos[id]={t:v.timestamp,km:along(v.position.lat,v.position.lon)};
+const st=trip?trip.st:[];const stu={};for(const s of (u&&u.stu)||[])stu[s.stop_sequence]=s;
+let delay=0;const rows=st.map(s=>{const sch=svcTime(date,s[0]),schD=svcTime(date,s[1]);const x=stu[s[3]];if(x&&(x.arrival||x.departure))delay=(x.arrival||x.departure).delay||0;
+const pred=x&&x.arrival&&x.arrival.time?x.arrival.time:(sch!=null?sch+delay:null);const predD=x&&x.departure&&x.departure.time?x.departure.time:(schD!=null?schD+delay:null);return{seq:s[3],stop:s[2],sch,pred,predD,hasRT:!!x}});
+let cur=v.current_stop_sequence;if(cur==null&&v.stop_id){const r=rows.find(r=>r.stop==v.stop_id);cur=r&&r.seq}
+const stopped=v.current_status===1;let ni=rows.findIndex(r=>r.seq==cur);if(ni<0)ni=rows.findIndex(r=>r.pred>now);if(stopped&&ni>=0&&ni<rows.length-1)ni++;
+out.push({id,rid,trip,v,u,rows,ni,stopped,speed,now,atStop:stopped?rows[ni-1]:null})}return out}
+
+function drawMap(T){const svg=$('map'),W=svg.clientWidth||360;const L=M.line;const lats=L.map(p=>p[0]),lons=L.map(p=>p[1]);const la0=Math.min(...lats),la1=Math.max(...lats),lo0=Math.min(...lons),lo1=Math.max(...lons);
+const Hm=Math.max(560,Math.min(900,innerHeight-60)),pad=18,lw=Math.min(150,W*0.4);const sc=Math.min((Hm-2*pad)/(la1-la0),(W-lw-2*pad-16)/((lo1-lo0)*K));const H=Math.max(420,(la1-la0)*sc+2*pad);
+const X=lon=>pad+(lon-lo0)*K*sc,Y=lat=>pad+(la1-lat)*sc;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+const d='M'+L.map(p=>X(p[1]).toFixed(1)+','+Y(p[0]).toFixed(1)).join('L');
+const order=Object.values(M.trips)[0]?Object.values(M.trips)[0].st.map(s=>s[2]):Object.keys(M.stops);
+const lab=order.filter(id=>M.stops[id]).map(id=>({id,y:Y(M.stops[id][1]),x:X(M.stops[id][2])})).sort((a,b)=>a.y-b.y);
+let last=-1e9;for(const l of lab){l.ly=Math.max(l.y,last+15);last=l.ly}const over=last-(H-6);if(over>0)for(let i=lab.length-1,lim=H-6;i>=0;i--){if(lab[i].ly>lim)lab[i].ly=lim;lim=lab[i].ly-15}
+const lx=W-lw+6;const nextIds=new Set(T.map(t=>t.rows[t.ni]&&t.rows[t.ni].stop));
+let s=`<path d="${d}" fill="none" stroke="#3d5a8a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>`;
+s+=lab.map(l=>`<path d="M${l.x+5},${l.y}L${lx-6},${l.ly}" stroke="#244373" stroke-width="1" fill="none"/><circle cx="${l.x}" cy="${l.y}" r="4" fill="#001535" stroke="#f4f6fb" stroke-width="2"/><text x="${lx}" y="${l.ly+4}" class="${nextIds.has(l.id)?'on':''}">${esc(nice(M.stops[l.id][0]))}</text>`).join('');
+s+=T.map(t=>{const x=X(t.v.position.lon),y=Y(t.v.position.lat);const lbl=t.speed!=null?Math.round(t.speed*3.6)+' km/h':'';return `<g transform="translate(${x-15},${y-15})">${TRAIN}</g><text class="tr" x="${x-18}" y="${y+4}" text-anchor="end">${esc(lbl)}</text>`}).join('');
+svg.innerHTML=s}
+
+function card(t){const nx=t.rows[t.ni],now=t.now;const dir=/south/i.test(M.routes[t.rid])?'Southbound':/north/i.test(M.routes[t.rid])?'Northbound':'';const dest=t.trip?nice(t.trip.head):'';
+const kmh=t.speed!=null?Math.round(t.speed*3.6):null;const age=now-(t.v.timestamp||now);
+let next='<div class="kpi"><div class="l">Next station</div><div class="big">End of trip</div></div>';
+if(nx){const dl=(t.u&&t.u.stu||[]).find(s=>s.stop_sequence==nx.seq);const delay=dl&&dl.arrival?dl.arrival.delay:null;
+const kmTo=Math.abs(along(M.stops[nx.stop][1],M.stops[nx.stop][2])-along(t.v.position.lat,t.v.position.lon));
+const dtxt=delay==null?'':Math.abs(delay)<60?'<span class="early">On time</span>':delay<0?`<span class="early">${Math.round(-delay/60)} min early</span>`:`<span class="late">${Math.round(delay/60)} min late</span>`;
+next=`<div class="kpi"><div class="l">Next station</div><div class="big">${esc(nice(M.stops[nx.stop][0]))}</div><div class="s">about ${Math.round(kmTo)} km by rail</div></div>
+<div class="kpi"><div class="l">ETA</div><div class="big num">${nx.pred?esc(clock(nx.pred)):'?'}</div><div class="s">${nx.pred?esc(mins(nx.pred-now)):''} ${dtxt}${nx.hasRT?'':' · from timetable'}</div></div>`}
+const at=t.atStop?`Stopped at ${esc(nice(M.stops[t.atStop.stop][0]))}${t.atStop.predD?', leaves '+esc(clock(t.atStop.predD)):''}`:'Moving';
+const rows=t.rows.slice(Math.max(0,t.ni)).map((r,i)=>`<tr class="${i==0?'next':''}"><td>${esc(nice(M.stops[r.stop][0]))}</td><td class="num">${r.sch?esc(clock(r.sch)):''}</td><td class="num">${r.pred?esc(clock(r.pred)):''}</td></tr>`).join('');
+return `<article class="card"><h2>${TRAIN}${esc(dir)} to ${esc(dest)}</h2><p class="meta">${at} · train ${esc(t.id)} · position ${age<90?'just now':esc(mins(-age))}</p>
+<div class="kpis"><div class="kpi"><div class="l">Speed</div><div class="big num">${kmh==null?'?':kmh}<small>km/h</small></div></div>${next}</div>
+${rows?`<table class="stack"><thead><tr><th>Station</th><th class="r">Timetable</th><th class="r">Predicted</th></tr></thead><tbody>${rows}</tbody></table>`:''}</article>`}
+
+function render(vp,tu,now){const T=trains(vp,tu,now);drawMap(T);
+$('cards').innerHTML=T.length?T.map(card).join(''):'<div class="empty"><h2>No Northlander is reporting right now</h2><p>The trains only appear in the feed while a trip is under way. This page checks again every 20 seconds.</p></div>';
+window.__last=[vp,tu,now]}
+
+async function tick(){try{const [a,b]=await Promise.all(['vehicleupdates','tripupdates'].map(n=>fetch(BASE+'feed/'+n+'.pb',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(n+' '+r.status);return r.arrayBuffer()})));
+const vp=pb(a),tu=pb(b),now=Date.now()/1000,ft=vp.header&&vp.header.timestamp||now,age=now-ft;render(vp,tu,now);
+if(LIVE){$('mode').textContent='Live · updated '+clock(ft);$('mode').className='mode live'}
+else{$('mode').textContent='Feed copy from '+clock(ft)+' ('+(age<90?'just now':mins(-age))+') · refreshed about every 5–10 min';$('mode').className=age<1200?'mode live':'mode'}
+return true}
+catch(err){$('mode').textContent='Feed error: '+err.message+' (retrying)';$('mode').className='mode';return false}}
+
+function embedded(){const snap={header:{timestamp:D.snap.t},entity:D.snap.ve.map(v=>({vehicle:v}))},tu={entity:D.snap.tu.map(u=>({trip_update:u}))};render(snap,tu,D.snap.t);
+$('mode').textContent='Feed unavailable. Showing a saved example from '+new Date(D.snap.t*1000).toLocaleString('en-US',{timeZone:TZ,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.'}
+async function start(){try{M=await modelFromGtfs()}catch(e){M=modelFromEmbedded()}prep();if(!(await tick()))embedded();setInterval(tick,EVERY)}
+const ro=new ResizeObserver(()=>{if(window.__last&&M)drawMap(trains(...window.__last))});ro.observe($('mapbox'));
+start();
+}
+</script>
+</body>
+</html>
