@@ -27,6 +27,7 @@
 <style>
 :root{color-scheme:dark;--bg:#00214d;--deep:#001535;--ink:#f4f6fb;--mute:#a9b6cf;--gold:#e6b012;--line:#3d5a8a;--ok:#7fd8a6;--late:#ff8f70}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
 h1,h2,.big,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
 header{padding:20px 20px 8px;max-width:1240px;margin:0 auto}
@@ -63,14 +64,26 @@ tr.next td{color:var(--gold);font-weight:600}
 .notes code{color:var(--ink);background:var(--deep);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
 .notes p{max-width:70ch}
 a{color:var(--gold)}
+.views{display:inline-flex;gap:4px;margin:10px 0 0 10px;vertical-align:top;background:var(--deep);border-radius:99px;padding:3px}
+.views a{padding:3px 12px;border-radius:99px;font-size:14px;font-weight:600;color:var(--mute);text-decoration:none}
+.views a.on{background:var(--gold);color:var(--bg)}
+#bigwrap{max-width:1240px;margin:0 auto;padding:8px 20px 24px}
+#bigmap{height:calc(100vh - 190px);min-height:420px;border-radius:14px;background:var(--deep)}
+.tico{background:none;border:0}
+#bigmap .leaflet-popup-content-wrapper,#bigmap .leaflet-popup-tip{background:var(--deep);color:var(--ink)}
+#bigmap .leaflet-popup-content{font:15px/1.45 Barlow,system-ui,sans-serif;margin:12px 16px}
+#bigmap .leaflet-popup-content b{font-family:"Barlow Condensed",sans-serif;font-size:20px}
+#bigmap a.leaflet-popup-close-button{color:var(--mute)}
+#bigmap .leaflet-tooltip{font:500 13px Barlow,sans-serif}
 </style>
 </head>
 <body>
 <header>
 <h1>Where's the Northlander?</h1>
-<p class="sub">Unofficial prototype. Positions, speeds and predictions come from Ontario Northland's public GTFS-realtime feed.</p>
-<span class="mode" id="mode">Loading…</span>
+<p class="sub">Unofficial. Positions, speeds and predictions come from Ontario Northland's public GTFS-realtime feed.</p>
+<span class="mode" id="mode">Loading…</span><nav class="views" aria-label="View"><a href="#" id="v-dash" class="on">Dashboard</a><a href="#map" id="v-map">Map</a></nav>
 </header>
+<section id="bigwrap" hidden><div id="bigmap" role="region" aria-label="Zoomable map of the Northlander line with live train positions"></div></section>
 <main>
 <div id="mapbox"><svg id="map" role="img" aria-label="Strip map of the Northlander line from Cochrane to Toronto with train positions"></svg></div>
 <div class="cards" id="cards"></div>
@@ -176,7 +189,7 @@ return `<article class="card"><h2>${TRAIN}${esc(dir)} to ${esc(dest)}</h2><p cla
 <div class="kpis"><div class="kpi"><div class="l">Speed</div><div class="big num">${kmh==null?'?':kmh}<small>km/h</small></div></div>${next}</div>
 ${rows?`<table class="stack"><thead><tr><th>Station</th><th class="r">Timetable</th><th class="r">Predicted</th></tr></thead><tbody>${rows}</tbody></table>`:''}</article>`}
 
-function render(vp,tu,now){const T=trains(vp,tu,now);drawMap(T);
+function render(vp,tu,now){const T=trains(vp,tu,now);drawMap(T);window.__T=T;if(LM)updateMap(T);
 $('cards').innerHTML=T.length?T.map(card).join(''):'<div class="empty"><h2>No Northlander is reporting right now</h2><p>The trains only appear in the feed while a trip is under way. This page checks again every 20 seconds.</p></div>';
 window.__last=[vp,tu,now]}
 
@@ -189,9 +202,27 @@ catch(err){if(src&&!LOCAL){src='';LIVE=false;const ok=await tick();src=BASE;LIVE
 
 function embedded(){const snap={header:{timestamp:D.snap.t},entity:D.snap.ve.map(v=>({vehicle:v}))},tu={entity:D.snap.tu.map(u=>({trip_update:u}))};render(snap,tu,D.snap.t);
 $('mode').textContent='Feed unavailable. Showing a saved example from '+new Date(D.snap.t*1000).toLocaleString('en-US',{timeZone:TZ,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.'}
-async function start(){try{M=await modelFromGtfs()}catch(e){try{M=BASE?await modelFromGtfsAt(''):modelFromEmbedded()}catch(e2){M=modelFromEmbedded()}}prep();if(!(await tick()))embedded();setInterval(tick,EVERY)}
+async function start(){try{M=await modelFromGtfs()}catch(e){try{M=BASE?await modelFromGtfsAt(''):modelFromEmbedded()}catch(e2){M=modelFromEmbedded()}}prep();if(!(await tick()))embedded();setInterval(tick,EVERY);view()}
+/* zoomable map view (Leaflet, loaded on first use) */
+let LM=null;const LMk={};
+function loadLeaflet(){if(window.L)return Promise.resolve();return new Promise((ok,no)=>{const l=document.createElement('link');l.rel='stylesheet';l.href='vendor/leaflet/leaflet.css';document.head.appendChild(l);const sc=document.createElement('script');sc.src='vendor/leaflet/leaflet.js';sc.onload=ok;sc.onerror=()=>no(Error('map library failed to load'));document.head.appendChild(sc)})}
+function popup(t){const nx=t.rows[t.ni],dir=/south/i.test(M.routes[t.rid])?'Southbound':'Northbound',dest=t.trip?nice(t.trip.head):'';const kmh=t.speed!=null?Math.round(t.speed*3.6)+' km/h':'Speed unknown';
+let h=`<b>${esc(dir)} to ${esc(dest)}</b><br>${t.atStop?'Stopped at '+esc(nice(M.stops[t.atStop.stop][0])):esc(kmh)}`;
+if(nx){const dl=(t.u&&t.u.stu||[]).find(x=>x.stop_sequence==nx.seq),delay=dl&&dl.arrival?dl.arrival.delay:null;const dt=delay==null?'':Math.abs(delay)<60?' · on time':delay<0?` · ${Math.round(-delay/60)} min early`:` · ${Math.round(delay/60)} min late`;
+h+=`<br>Next: ${esc(nice(M.stops[nx.stop][0]))}${nx.pred?', '+esc(clock(nx.pred))+' ('+esc(mins(nx.pred-t.now))+')':''}${esc(dt)}`}else h+='<br>End of trip';return h}
+function updateMap(T){const seen=new Set();for(const t of T){seen.add(t.id);const ll=[t.v.position.lat,t.v.position.lon];let m=LMk[t.id];
+if(!m){m=LMk[t.id]=L.marker(ll,{icon:L.divIcon({html:TRAIN,className:'tico',iconSize:[30,30],iconAnchor:[15,15],popupAnchor:[0,-14]}),title:'Northlander train',zIndexOffset:1000}).addTo(LM).bindPopup('')}
+m.setLatLng(ll).setPopupContent(popup(t))}for(const k in LMk)if(!seen.has(k)){LM.removeLayer(LMk[k]);delete LMk[k]}}
+async function initMap(){await loadLeaflet();if(!LM){LM=L.map('bigmap',{zoomSnap:0.5});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'}).addTo(LM);
+const line=L.polyline(M.line,{color:'#e6b012',weight:4,opacity:.85}).addTo(LM);
+for(const id in M.stops){const st=M.stops[id];L.circleMarker([st[1],st[2]],{radius:5,color:'#f4f6fb',weight:2,fillColor:'#001535',fillOpacity:1}).bindTooltip(nice(st[0]),{direction:'right',offset:[6,0]}).addTo(LM)}
+LM.fitBounds(line.getBounds(),{padding:[20,20]})}LM.invalidateSize();if(window.__T)updateMap(window.__T)}
+async function view(){const m=location.hash=='#map';document.querySelector('main').hidden=m;$('bigwrap').hidden=!m;$('v-map').className=m?'on':'';$('v-dash').className=m?'':'on';
+if(m&&M){try{await initMap()}catch(e){$('bigmap').textContent='Map unavailable: '+e.message}}}
+addEventListener('hashchange',view);$('v-dash').onclick=e=>{e.preventDefault();history.pushState(null,'',location.pathname+location.search);view()};
 const ro=new ResizeObserver(()=>{if(window.__last&&M)drawMap(trains(...window.__last))});ro.observe($('mapbox'));
-start();
+view();start();
 }
 </script>
 </body>

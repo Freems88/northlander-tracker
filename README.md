@@ -1,6 +1,6 @@
 # Where's the Northlander?
 
-An unofficial live map of Ontario Northland's Northlander train (Toronto to Cochrane), drawn with train icons, speed and ETA to the next station.
+An unofficial live map of Ontario Northland's Northlander train (Toronto to Cochrane), drawn with train icons, speed and ETA to the next station. It has a dashboard view and a zoomable street map (`#map`, Leaflet with CARTO/OpenStreetMap tiles; Leaflet is vendored in `vendor/leaflet`, BSD-2-Clause).
 
 **Not affiliated with or endorsed by Ontario Northland.** Data courtesy of Ontario Northland's public GTFS and GTFS-realtime feeds. Check [ontarionorthland.ca](https://www.ontarionorthland.ca) before you travel.
 

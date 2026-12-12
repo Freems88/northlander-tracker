@@ -32,7 +32,7 @@ jobs:
           BASE=https://ontarionorthland.tmix.se
           UA="northlander-tracker (GitHub Pages fan project)"
           mkdir -p site/feed
-          cp index.html og.png site/
+          cp -r index.html og.png vendor site/
           for f in vehicleupdates tripupdates alerts; do
             curl -fsS --retry 3 --max-time 30 -A "$UA" -o "site/feed/$f.pb" "$BASE/gtfs-realtime/$f.pb"
           done

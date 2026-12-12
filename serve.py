@@ -39,6 +39,10 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self.send(200, f.read(), "text/html; charset=utf-8")
             if path.startswith("/feed/") and path.endswith(".pb") and path[6:-3] in FEEDS:
                 return self.send(200, get(f"{BASE}/gtfs-realtime/{path[6:-3]}.pb", 10), "application/octet-stream")
+            if path in ("/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css", "/og.png"):
+                ctype = {"js": "text/javascript", "css": "text/css", "png": "image/png"}[path.rsplit(".", 1)[1]]
+                with open(os.path.join(HERE, path.lstrip("/")), "rb") as f:
+                    return self.send(200, f.read(), ctype)
             if path == "/gtfs.zip":
                 return self.send(200, get(f"{BASE}/gtfs/gtfs.zip", 6 * 3600), "application/zip")
             self.send(404, b"not found", "text/plain")
