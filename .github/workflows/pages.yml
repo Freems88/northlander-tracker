@@ -2,7 +2,7 @@ name: Refresh feed and publish
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # GitHub often runs these late, so expect 5 to 15 minutes
+    - cron: "17 9 * * *"   # once a day (about 4 AM Toronto); the live map uses the Cloudflare relay
   push:
     branches: [main]
   workflow_dispatch:

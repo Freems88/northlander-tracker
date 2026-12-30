@@ -14,7 +14,7 @@ No key is needed, and no licence is published.
 
 ## How it works
 
-The operator's server doesn't send CORS headers, so a web page on another site can't read the feed directly. Instead, `.github/workflows/pages.yml` runs on a schedule (every 5 minutes, often later in practice), copies the feeds, and publishes them to GitHub Pages next to `index.html`. Without a relay the page re-checks every minute; with the relay it updates every 20 seconds.
+The operator's server doesn't send CORS headers, so a web page on another site can't read the feed directly. The live map reads it through a small Cloudflare Worker relay (below). As a backup, `.github/workflows/pages.yml` copies the feeds and publishes them to GitHub Pages next to `index.html` once a day and on every push; the page falls back to that copy if the relay is down, so backup positions can be up to a day old.
 
 For truly live data (every 20 seconds):
 

@@ -197,7 +197,7 @@ window.__last=[vp,tu,now]}
 async function tick(){try{const [a,b]=await Promise.all(['vehicleupdates','tripupdates'].map(n=>fetch(src+'feed/'+n+'.pb',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(n+' '+r.status);return r.arrayBuffer()})));
 const vp=pb(a),tu=pb(b),now=Date.now()/1000,ft=vp.header&&vp.header.timestamp||now,age=now-ft;render(vp,tu,now);
 if(LIVE){$('mode').textContent='Live · updated '+clock(ft);$('mode').className='mode live'}
-else{$('mode').textContent='Feed copy from '+clock(ft)+' ('+(age<90?'just now':mins(-age))+') · refreshed about every 5–10 min';$('mode').className=age<1200?'mode live':'mode'}
+else{$('mode').textContent='Live feed unavailable. Showing a backup copy from '+(age<90?'just now':mins(-age))+', updated once a day';$('mode').className=age<1200?'mode live':'mode'}
 return true}
 catch(err){if(src&&!LOCAL){src='';LIVE=false;const ok=await tick();src=BASE;LIVE=true;if(ok)return true}$('mode').textContent='Feed error: '+err.message+' (retrying)';$('mode').className='mode';return false}}
 
